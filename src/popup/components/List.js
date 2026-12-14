@@ -20,10 +20,10 @@ const loadListeningMode = async () => {
   if (modeLoaded) return
   modeLoaded = true
   try {
-    const data = await chrome.storage.local.get('listeningMode')
-    if (typeof data?.listeningMode === 'boolean') {
-      mainState.listeningMode = data.listeningMode
-    }
+    const data = await chrome.storage.local.get(['listeningMode', 'listeningCount', 'listeningLevel'])
+    if (typeof data?.listeningMode === 'boolean') mainState.listeningMode = data.listeningMode
+    if (data?.listeningCount) mainState.listeningCount = data.listeningCount
+    if (data?.listeningLevel) mainState.listeningLevel = data.listeningLevel
   } catch { /* ignore */ }
 }
 
@@ -1124,9 +1124,10 @@ export const List = (storageId) => {
             button({ class: 'btn', onclick: () => { mainState.showResetModal = false } }, 'Cancel'),
             button({
               class: 'btn btn-danger',
-              onclick: () => {
+              onclick: async () => {
                 mainState.showResetModal = false
                 mainState.originalSubtitles = null
+                try { await chrome.storage.local.remove(`savedVideo:${storageId}`) } catch { /* ignore */ }
                 chrome.tabs.sendMessage(mainState.activeTabId, { type: 'clearSubtitles', storageId }, () => {
                   ignoreLastError()
                   location.reload()
@@ -1186,7 +1187,7 @@ export const List = (storageId) => {
                 select({
                   style: 'padding: 3px 6px; border-radius: 6px; border: 1px solid #ced6e0;',
                   value: mainState.listeningCount,
-                  onchange: (e) => { mainState.listeningCount = e.currentTarget.value; refreshCopyParts() }
+                  onchange: (e) => { mainState.listeningCount = e.currentTarget.value; chrome.storage?.local?.set({ listeningCount: mainState.listeningCount }); refreshCopyParts() }
                 },
                 ['10-15', '10-20+', '20-30'].map(v => option({ value: v, selected: mainState.listeningCount === v || undefined }, v))
                 ),
@@ -1194,7 +1195,7 @@ export const List = (storageId) => {
                 select({
                   style: 'padding: 3px 6px; border-radius: 6px; border: 1px solid #ced6e0;',
                   value: mainState.listeningLevel,
-                  onchange: (e) => { mainState.listeningLevel = e.currentTarget.value; refreshCopyParts() }
+                  onchange: (e) => { mainState.listeningLevel = e.currentTarget.value; chrome.storage?.local?.set({ listeningLevel: mainState.listeningLevel }); refreshCopyParts() }
                 },
                 ['A2/B1', 'B1/B2', 'B2/C1'].map(v => option({ value: v, selected: mainState.listeningLevel === v || undefined }, v))
                 )

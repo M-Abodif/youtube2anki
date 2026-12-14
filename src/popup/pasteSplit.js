@@ -48,10 +48,15 @@ export const buildListeningPromptHeader = (partIndex = 0, totalParts = 1, option
   return [
     `From the following YouTube transcript${partNote}, select ONLY the ${countLabel} most useful sentences for a ${levelLabel} English learner (sentences with natural idioms, phrasal verbs, collocations, or rich phrasing).`,
     'Rules:',
-    '- Skip filler lines, greetings, channel intros/outros, and trivial short remarks.',
+    '- Prefer complete, self-contained spoken sentences of roughly 6-22 words; avoid tiny fragments or huge multi-sentence blocks.',
+    '- Skip filler lines, greetings, channel intros/outros, and trivial remarks.',
     '- Keep the selected sentences in their exact original order and original words (only fix obvious transcription typos, punctuation/capitalization, and remove filler words like "uh" or "um").',
-    '- Output format (5 pipe-separated fields per line, no numbering, no bullets, no markdown, no extra commentary, and never use "|" inside a field):',
-    '  Sentence | Simple English meaning (A2/B1 level, explain the idea naturally without repeating hard words from the sentence) | Useful expression from the sentence (or "-") | Meaning of that expression in simple English (or "-") | Natural Arabic translation (or "-")',
+    '- Field 3 (Useful expression): copy the exact substring as it appears in the Sentence (keep the same pronouns and verb tense so it can be highlighted automatically; separate multiple expressions with " / ", or use "-").',
+    '- Field 5 (Arabic): write a natural, idiomatic Arabic meaning of the whole sentence in context (not word-for-word).',
+    '- Output format: 5 pipe-separated fields per line. Start directly with the first line — no intro, no outro, no numbering, no bullets, no markdown, and never use "|" inside a field:',
+    '  Sentence | Simple English meaning (A2/B1 level, without repeating hard words) | Exact expression from Sentence (or "-") | Meaning of expression in simple English (or "-") | Natural Arabic translation (or "-")',
+    'Example:',
+    "  I'm sorry to interrupt your day, but could you help me? | A polite way to ask someone for help when they are busy. | interrupt your day | to stop someone briefly while they are doing something | آسف لمقاطعة يومك، لكن هل يمكنك مساعدتي؟",
     '',
     'Transcript:'
   ].join('\n')
