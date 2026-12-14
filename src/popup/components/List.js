@@ -13,6 +13,8 @@ const { div, span, ul, li, button, p, input, textarea, h3, select, option } = el
 let lastCheckedIndex = null
 let aiAbort = null
 let modeLoaded = false
+let liveSyncTimer = null
+let lastScrolledIndex = -1
 
 const ignoreLastError = () => chrome.runtime.lastError
 
@@ -441,6 +443,11 @@ const styling = css`
     border: none;
   }
   .jump-btn-sync:hover { background-color: #ff6b81; }
+  .jump-btn-sync.live-on {
+    background-color: #00b894;
+    box-shadow: 0 0 0 2px rgba(0, 184, 148, 0.25);
+  }
+  .jump-btn-sync.live-on:hover { background-color: #00a383; }
 
   ul {
     list-style-type: none;
@@ -470,7 +477,21 @@ const styling = css`
     contain-intrinsic-size: auto 76px;
   }
 
-  li.active-card { border-color: #ff4757; }
+  li.active-card {
+    border: 2px solid #00b894;
+    background-color: rgba(0, 184, 148, 0.08);
+    box-shadow: 0 2px 10px rgba(0, 184, 148, 0.18);
+  }
+  .playing-badge {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: #00b894;
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 700;
+  }
   .highlight-sync { background-color: rgba(255, 71, 87, 0.14) !important; }
 
   .listButton {
@@ -739,15 +760,54 @@ const jumpToTime = () => {
   if (index !== -1) highlightRow(index)
 }
 
-const syncToVideo = () => {
+const syncToVideo = (auto = false) => {
+  if (!mainState.activeTabId) return
   chrome.tabs.sendMessage(mainState.activeTabId, { type: 'getCurrentTime' }, (response) => {
     if (chrome.runtime.lastError || !response) return
+    const now = Number(response.currentTime)
+    if (Number.isNaN(now)) return
     let target = -1
-    mainState.subtitles.forEach((sub, i) => {
-      if (getStartSeconds(sub) <= response.currentTime) target = i
-    })
-    if (target !== -1) highlightRow(target)
+    if (mainState.listeningMode) {
+      for (let i = 0; i < mainState.subtitles.length; i++) {
+        const sub = mainState.subtitles[i]
+        const start = getStartSeconds(sub)
+        const end = Number(sub.endSeconds) || start + 5
+        if (!Number.isNaN(start) && now >= start - 0.3 && now <= end + 0.2) {
+          target = i
+          break
+        }
+      }
+    } else {
+      mainState.subtitles.forEach((sub, i) => {
+        if (getStartSeconds(sub) <= now) target = i
+      })
+    }
+    if (mainState.activeCardIndex !== target) {
+      mainState.activeCardIndex = target
+    }
+    if (target !== -1 && (!auto || target !== lastScrolledIndex)) {
+      lastScrolledIndex = target
+      document.querySelector(`[data-index="${target}"]`)?.closest('li')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
   })
+}
+
+const toggleLiveSync = () => {
+  const next = !mainState.liveSync
+  mainState.liveSync = next
+  if (next) {
+    lastScrolledIndex = -1
+    syncToVideo(false)
+    clearInterval(liveSyncTimer)
+    liveSyncTimer = setInterval(() => {
+      if (mainState.view === 'list' && mainState.liveSync) syncToVideo(true)
+    }, 500)
+  } else {
+    clearInterval(liveSyncTimer)
+    liveSyncTimer = null
+    mainState.activeCardIndex = -1
+    lastScrolledIndex = -1
+  }
 }
 
 export const List = (storageId) => {
@@ -855,10 +915,10 @@ export const List = (storageId) => {
           onclick: jumpToTime
         }, 'Jump'),
         button({
-          class: 'jump-btn jump-btn-sync',
-          title: 'Scroll to current video time',
-          onclick: syncToVideo
-        }, '📍 Sync')
+          class: `jump-btn jump-btn-sync${mainState.liveSync ? ' live-on' : ''}`,
+          title: 'Toggle live auto-sync with video playback (every 0.5s)',
+          onclick: toggleLiveSync
+        }, mainState.liveSync ? '📍 Live: ON' : '📍 Live: OFF')
       ),
 
       div({ class: 'filter-controls' },
@@ -928,7 +988,8 @@ export const List = (storageId) => {
             }
           },
           span({}, `${item.unmatched ? '⚠️ ' : '▶ '}${item.time}`),
-          item.nextTime ? span({ class: 'time-end' }, item.nextTime) : ''
+          item.nextTime ? span({ class: 'time-end' }, item.nextTime) : '',
+          isActive ? span({ class: 'playing-badge' }, '🔊 Playing') : ''
           ),
 
           div({ class: 'text-content' },

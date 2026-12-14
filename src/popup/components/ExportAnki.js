@@ -48,14 +48,23 @@ const LISTENING_FRONT = `
     }
   }
 
+  var ccCleared = false;
+  function disableCaptions() {
+    sendCmd('unloadModule', ['captions']);
+    sendCmd('unloadModule', ['cc']);
+  }
+
   function mountPlayer(src) {
     if (!container) return;
+    ccCleared = false;
     container.innerHTML = '<iframe id="ytPlayer" src="' + src + '" allow="autoplay"></iframe>';
     var iframe = document.getElementById('ytPlayer');
     if (iframe) {
       iframe.onload = function() {
         if (iframe.contentWindow) {
           iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'ytPlayer' }), '*');
+          disableCaptions();
+          setTimeout(disableCaptions, 500);
           if (isSlow) sendCmd('setPlaybackRate', [0.75]);
         }
       };
@@ -130,12 +139,18 @@ const LISTENING_FRONT = `
     if (e.origin && e.origin.indexOf('youtube.com') === -1) return;
     try {
       var data = JSON.parse(e.data);
-      if (data.event === 'infoDelivery' && data.info && typeof data.info.currentTime === 'number') {
+      if (data.event === 'infoDelivery' && data.info) {
+        if (!ccCleared) {
+          ccCleared = true;
+          disableCaptions();
+        }
+        if (typeof data.info.currentTime === 'number') {
         if (!isPlayingFreely && !isPaused && stopArmed && exactEnd > exactStart && data.info.currentTime >= exactEnd) {
           stopArmed = false;
           sendCmd('pauseVideo', []);
           isPaused = true;
           updatePauseLabel();
+        }
         }
       }
     } catch (_) {}
