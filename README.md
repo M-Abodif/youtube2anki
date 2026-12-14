@@ -113,3 +113,30 @@ Now after exporting the cards using by using the extension icon, is possible to 
 File -> Import
 
 ![Import](https://user-images.githubusercontent.com/1938043/59227840-958fc400-8bd6-11e9-897c-505a25c5831a.png)
+
+---
+
+## 🎧 Listening Mode & AI Workflow
+
+Toggle **`🎧 Listening: ON/OFF`** in the popup toolbar to switch between the classic `Youtube2AnkiV2` cards and selective listening cards (`Youtube2AnkiListening`).
+
+### Two Ways to Process Transcripts
+1. **Copy & Paste (`📋 Copy for AI` → `📥 Paste`)**:
+   - Copies the full transcript with a ready-made prompt (chunks up to 3,500 words in Listening Mode) and lets you choose the target **Count** (`10-15`, `10-20+`, `20-30`) and **Level** (`A2/B1`, `B1/B2`, `B2/C1`).
+   - Paste the AI response back in 5-field format:
+     `Sentence | Simple English meaning | Useful expression | Expression meaning | Arabic`
+2. **Direct API (`✨ AI Select`)**:
+   - Connects directly to any OpenAI-compatible endpoint (e.g. local FreeLLMAPI at `http://127.0.0.1:31415/v1`) configured via `⚙️`.
+
+### `Youtube2AnkiListening` Card Features & Shortcuts
+- **Front**: Clean YouTube clip without captions (`cc_load_policy=0`), exact-end playback stop, and cosmic translucent controls:
+  - `q`: Replay sentence clip
+  - `x`: Continue playing beyond clip end
+  - `z`: Pause / Resume
+  - `w`: Toggle smooth bottom blur mask (hides burned-in video subtitles)
+  - `s`: Toggle playback speed (`1x` / `0.75x`)
+- **Back**:
+  - Target sentence with automatic **Expression Highlighting**
+  - **Simple English meaning** & **Useful expression** pill
+  - Collapsible **Arabic translation** toggled with `h`
+  - Auto-tagged in Anki (`listening`, `listening::<level>`)

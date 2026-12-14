@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildCopyParts, parsePastedSentences, applyPastedSentences } from '../src/popup/pasteSplit.js'
+import { buildCopyParts, parsePastedSentences, parsePastedEntries, applyPastedSentences } from '../src/popup/pasteSplit.js'
 
 const sampleCues = [
   { text: 'uh hello everyone welcome back to the channel', id: 'v1', title: 'Demo', startSeconds: 0, endSeconds: 4 },
@@ -91,4 +91,39 @@ test('applyPastedSentences: استخراج Explanation تلقائيا من صي�
   const res = applyPastedSentences(sampleCues, pasted)
   assert.equal(res.subtitles[0].text, 'Hello everyone, welcome back to the channel.')
   assert.equal(res.subtitles[0].explanation, 'Greeting at start of video')
+})
+
+test('buildCopyParts: وضع listeningMode يستخدم Prompt الـ 5 حقول ويقبل العدد والمستوى', () => {
+  const parts = buildCopyParts(sampleCues, {
+    listeningMode: true,
+    sentenceCount: '10-15',
+    level: 'B2/C1'
+  })
+  assert.equal(parts.length, 1)
+  assert.ok(parts[0].textToCopy.includes('select ONLY the 10-15 most useful sentences for a B2/C1 English learner'))
+  assert.ok(parts[0].textToCopy.includes('5 pipe-separated fields'))
+})
+
+test('parsePastedEntries: يستخرج الـ 5 حقول لوضع Listening ويتجاهل الشرطة', () => {
+  const raw = 'First, you need to watch real videos. | You should watch authentic clips. | - | - | أولاً تحتاج لمشاهدة فيديوهات حقيقية.'
+  const entries = parsePastedEntries(raw, { listeningMode: true })
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].text, 'First, you need to watch real videos.')
+  assert.equal(entries[0].simpleEnglish, 'You should watch authentic clips.')
+  assert.equal(entries[0].expression, undefined)
+  assert.equal(entries[0].expressionMeaning, undefined)
+  assert.equal(entries[0].arabic, 'أولاً تحتاج لمشاهدة فيديوهات حقيقية.')
+})
+
+test('applyPastedSentences: في وضع listeningMode يطابق جمل متباعدة ويحفظ الحقول الخمسة', () => {
+  const pasted = [
+    'Hello everyone, welcome back to the channel. | Friendly intro | welcome back | greet returning viewers | أهلاً بكم مجدداً',
+    'And make cards every single day. | Create flashcards daily | every single day | without missing a day | وتصنع بطاقات كل يوم'
+  ].join('\n')
+  const res = applyPastedSentences(sampleCues, pasted, { listeningMode: true })
+  assert.equal(res.matchedCount, 2)
+  assert.equal(res.unmatchedCount, 0)
+  assert.equal(res.subtitles[0].expression, 'welcome back')
+  assert.equal(res.subtitles[1].arabic, 'وتصنع بطاقات كل يوم')
+  assert.ok(res.subtitles[1].startSeconds >= 15)
 })
