@@ -36,7 +36,12 @@
   },
   "permissions": [
     "tabs",
-    "notifications"
+    "notifications",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:31415/*",
+    "http://localhost:31415/*"
   ],
   "content_scripts": [
     {

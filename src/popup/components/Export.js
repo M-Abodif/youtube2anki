@@ -7,19 +7,16 @@ import { css } from '../skruv-0.7.7/utils/css.js'
 
 const { div, h2, button, p } = elementFactory
 
-// قراءة chrome.runtime.lastError تمنع ظهور تحذير "Unchecked runtime.lastError" في الكونسول
-const ignoreLastError = () => { void chrome.runtime.lastError }
+const ignoreLastError = () => chrome.runtime.lastError
 
-// التصميم الفاتح لصفحة التصدير
 const styling = css`
   :scope {
     display: flex;
     flex-direction: column;
-    /* نفس ارتفاع صفحة القائمة: نترك مكانًا للتذييل (Donate / Issues / Suggestions) */
     height: calc(100vh - 30px);
     width: 100%;
-    background-color: #ffffff;
-    color: #333333;
+    background-color: var(--main-bg-color);
+    color: var(--text-color);
     overflow-x: hidden;
     overflow-y: auto;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
@@ -29,9 +26,9 @@ const styling = css`
   .header-back {
     position: sticky;
     top: 0;
-    background-color: #f8f9fa;
+    background-color: var(--surface-color);
     padding: 15px;
-    border-bottom: 1px solid #e0e0e0;
+    border-bottom: 1px solid var(--border-color);
     z-index: 10;
     display: flex;
     justify-content: flex-start;
@@ -39,8 +36,8 @@ const styling = css`
 
   .btn {
     background-color: transparent;
-    border: 1px solid #dcdde1;
-    color: #353b48;
+    border: 1px solid var(--border-color);
+    color: var(--text-color);
     padding: 8px 16px;
     border-radius: 15px;
     font-size: 0.9rem;
@@ -49,7 +46,7 @@ const styling = css`
     font-weight: 500;
   }
 
-  .btn:hover { background-color: #f1f2f6; }
+  .btn:hover { background-color: var(--surface-hover-color); }
 
   .content-area {
     padding: 20px 15px;
@@ -59,17 +56,17 @@ const styling = css`
   }
 
   .card {
-    background-color: #f8f9fa;
+    background-color: var(--surface-color);
     padding: 20px;
     border-radius: 12px;
-    border: 1px solid #dcdde1;
+    border: 1px solid var(--border-color);
     display: flex;
     flex-direction: column;
     gap: 15px;
   }
 
   h2 { margin: 0; font-size: 1.2rem; color: #ff4757; }
-  p { margin: 0; font-size: 0.95rem; line-height: 1.5; color: #353b48; }
+  p { margin: 0; font-size: 0.95rem; line-height: 1.5; color: var(--p-color); }
 
   .btn-download {
     background-color: #ff4757;
@@ -102,7 +99,6 @@ export const Export = () => div(
           chrome.tabs.sendMessage(mainState.activeTabId, {
             type: 'download',
             title: mainState.title,
-            // نفلتر المفعّلة أولًا ثم نحوّلها لكائنات عادية (لا نعتمد على بقاء الحقل disabled بعد التحويل)
             subtitles: toPlainSubtitles(getEnabledSubtitles(mainState.subtitles))
           }, ignoreLastError)
         }

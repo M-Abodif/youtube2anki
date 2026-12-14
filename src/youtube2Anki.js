@@ -1,99 +1,145 @@
 // @ts-nocheck
-let sidebarContainer = null;
-let iframe = null;
-let resizer = null;
-let isResizing = false;
-let loadedVideoId = null; // الفيديو الذي حُمّلت قائمته في الشريط الجانبي
+let sidebarContainer = null
+let iframe = null
+let resizer = null
+let isResizing = false
+let loadedVideoId = null
+let clipStopHandler = null
 
-function toggleSidebar() {
+const SAVED_VIDEOS_KEY = 'savedVideos'
+const MAX_SAVED_VIDEOS = 15
+
+const loadSavedSubtitles = async (storageId) => {
+  try {
+    const data = await chrome.storage.local.get(SAVED_VIDEOS_KEY)
+    const list = data?.[SAVED_VIDEOS_KEY]?.[storageId]?.subtitles
+    if (Array.isArray(list) && list.length) return list
+  } catch { /* fallback to sessionStorage */ }
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(storageId) || '[]')
+    return Array.isArray(raw) && raw.length ? raw : null
+  } catch {
+    return null
+  }
+}
+
+const saveSubtitlesToStorage = async (storageId, subtitles) => {
+  try {
+    sessionStorage.setItem(storageId, JSON.stringify(subtitles))
+  } catch { /* ignore */ }
+  try {
+    const data = await chrome.storage.local.get(SAVED_VIDEOS_KEY)
+    const all = { ...(data?.[SAVED_VIDEOS_KEY] || {}), [storageId]: { t: Date.now(), subtitles } }
+    const keep = Object.entries(all).sort((a, b) => b[1].t - a[1].t).slice(0, MAX_SAVED_VIDEOS)
+    await chrome.storage.local.set({ [SAVED_VIDEOS_KEY]: Object.fromEntries(keep) })
+  } catch { /* ignore */ }
+}
+
+const clearSubtitlesFromStorage = async (storageId) => {
+  try { sessionStorage.removeItem(storageId) } catch { /* ignore */ }
+  try {
+    const data = await chrome.storage.local.get(SAVED_VIDEOS_KEY)
+    const all = { ...(data?.[SAVED_VIDEOS_KEY] || {}) }
+    delete all[storageId]
+    await chrome.storage.local.set({ [SAVED_VIDEOS_KEY]: all })
+  } catch { /* ignore */ }
+}
+
+function toggleSidebar () {
   if (sidebarContainer) {
-    const willShow = sidebarContainer.style.display === "none";
-    sidebarContainer.style.display = willShow ? "flex" : "none";
+    const willShow = sidebarContainer.style.display === 'none'
+    sidebarContainer.style.display = willShow ? 'flex' : 'none'
 
-    // يوتيوب لا يعيد تحميل الصفحة عند الانتقال لفيديو آخر، فنعيد تحميل القائمة عند تغيّر الفيديو فقط
-    const currentId = getId(window.location.href);
+    const currentId = getId(window.location.href)
     if (willShow && loadedVideoId !== currentId) {
-      iframe.src = iframe.src;
-      loadedVideoId = currentId;
+      iframe.src = chrome.runtime.getURL('popup/popup.html')
+      loadedVideoId = currentId
     }
   } else {
-    sidebarContainer = document.createElement("div");
-    sidebarContainer.style.position = "fixed";
-    sidebarContainer.style.top = "0";
-    sidebarContainer.style.right = "0";
-    sidebarContainer.style.width = "400px";
-    sidebarContainer.style.height = "100vh";
-    sidebarContainer.style.zIndex = "9999999";
-    sidebarContainer.style.display = "flex";
-    sidebarContainer.style.boxShadow = "-5px 0 15px rgba(0,0,0,0.1)";
-    sidebarContainer.style.backgroundColor = "#ffffff";
+    sidebarContainer = document.createElement('div')
+    sidebarContainer.style.position = 'fixed'
+    sidebarContainer.style.top = '0'
+    sidebarContainer.style.right = '0'
+    sidebarContainer.style.width = '400px'
+    sidebarContainer.style.height = '100vh'
+    sidebarContainer.style.zIndex = '9999999'
+    sidebarContainer.style.display = 'flex'
+    sidebarContainer.style.boxShadow = '-5px 0 15px rgba(0,0,0,0.1)'
+    sidebarContainer.style.backgroundColor = '#ffffff'
 
-    resizer = document.createElement("div");
-    resizer.style.width = "6px";
-    resizer.style.cursor = "ew-resize";
-    resizer.style.backgroundColor = "#e0e0e0";
-    resizer.style.zIndex = "10";
-    resizer.style.transition = "background-color 0.2s";
+    resizer = document.createElement('div')
+    resizer.style.width = '6px'
+    resizer.style.cursor = 'ew-resize'
+    resizer.style.backgroundColor = '#e0e0e0'
+    resizer.style.zIndex = '10'
+    resizer.style.transition = 'background-color 0.2s'
 
-    resizer.onmouseover = () => { if (!isResizing) resizer.style.backgroundColor = "#ff4757"; };
-    resizer.onmouseout = () => { if (!isResizing) resizer.style.backgroundColor = "#e0e0e0"; };
+    resizer.onmouseover = () => { if (!isResizing) resizer.style.backgroundColor = '#ff4757' }
+    resizer.onmouseout = () => { if (!isResizing) resizer.style.backgroundColor = '#e0e0e0' }
 
-    iframe = document.createElement("iframe");
-    iframe.src = chrome.runtime.getURL("popup/popup.html");
-    iframe.style.flex = "1";
-    iframe.style.border = "none";
-    iframe.style.height = "100vh";
-    iframe.style.overflow = "hidden";
-    iframe.style.boxSizing = "border-box";
+    iframe = document.createElement('iframe')
+    iframe.src = chrome.runtime.getURL('popup/popup.html')
+    iframe.allow = 'clipboard-write'
+    iframe.style.flex = '1'
+    iframe.style.border = 'none'
+    iframe.style.height = '100vh'
+    iframe.style.overflow = 'hidden'
+    iframe.style.boxSizing = 'border-box'
 
-    loadedVideoId = getId(window.location.href);
+    loadedVideoId = getId(window.location.href)
 
-    sidebarContainer.appendChild(resizer);
-    sidebarContainer.appendChild(iframe);
-    document.body.appendChild(sidebarContainer);
+    sidebarContainer.appendChild(resizer)
+    sidebarContainer.appendChild(iframe)
+    document.body.appendChild(sidebarContainer)
 
     resizer.addEventListener('mousedown', () => {
-      isResizing = true;
-      resizer.style.backgroundColor = "#ff4757";
-      document.body.style.userSelect = 'none';
-      iframe.style.pointerEvents = 'none';
-    });
+      isResizing = true
+      resizer.style.backgroundColor = '#ff4757'
+      document.body.style.userSelect = 'none'
+      iframe.style.pointerEvents = 'none'
+    })
 
     document.addEventListener('mousemove', (e) => {
-      if (!isResizing) return;
-      let newWidth = window.innerWidth - e.clientX;
-      if (newWidth < 300) newWidth = 300;
-      if (newWidth > 800) newWidth = 800;
-      sidebarContainer.style.width = newWidth + 'px';
-    });
+      if (!isResizing) return
+      let newWidth = window.innerWidth - e.clientX
+      if (newWidth < 300) newWidth = 300
+      if (newWidth > 800) newWidth = 800
+      sidebarContainer.style.width = newWidth + 'px'
+    })
 
     document.addEventListener('mouseup', () => {
       if (isResizing) {
-        isResizing = false;
-        resizer.style.backgroundColor = "#e0e0e0";
-        document.body.style.userSelect = 'auto';
-        iframe.style.pointerEvents = 'auto';
+        isResizing = false
+        resizer.style.backgroundColor = '#e0e0e0'
+        document.body.style.userSelect = 'auto'
+        iframe.style.pointerEvents = 'auto'
       }
-    });
+    })
   }
 }
+
+document.addEventListener('yt-navigate-finish', () => {
+  if (!sidebarContainer || !iframe || sidebarContainer.style.display === 'none') return
+  const currentId = getId(window.location.href)
+  if (!currentId || currentId === loadedVideoId) return
+  iframe.src = chrome.runtime.getURL('popup/popup.html')
+  loadedVideoId = currentId
+})
 
 const toSeconds = (time) => {
-  if (!time) return 0;
-  const parts = time.split(':').map(Number);
+  if (!time) return 0
+  const parts = time.split(':').map(Number)
   if (parts.length === 3) {
-    return (parts[0] * 3600) + (parts[1] * 60) + parts[2];
+    return (parts[0] * 3600) + (parts[1] * 60) + parts[2]
   }
-  return (parts[0] * 60) + parts[1];
+  return (parts[0] * 60) + parts[1]
 }
 
-// خلية CSV: نهرّب علامة " بمضاعفتها، والقيم الفارغة تصبح "" بدل "null"
 const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
 
 const toCSV = (subtitles) =>
   subtitles.map(row => Object.values(row).map(csvCell).join(',')).join('\r\n') + '\r\n'
 
-// Blob بدل data: URI حتى لا يفشل التنزيل مع الملفات الكبيرة
 const download = (filename, text) => {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
@@ -106,7 +152,6 @@ const download = (filename, text) => {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-// الكشف الذكي المرن لعناصر الترجمة
 const getCues = () => {
   const selectors = [
     {
@@ -124,35 +169,32 @@ const getCues = () => {
       timestamp: '.segment-timestamp',
       text: '.segment-text'
     }
-  ];
+  ]
 
   for (const markup of selectors) {
     const cues = [...document.querySelectorAll(markup.cue)]
       .filter(cue => {
-        const timeEl = cue.querySelector(markup.timestamp);
-        const textEl = cue.querySelector(markup.text);
-        return timeEl && textEl && timeEl.innerText.trim() !== '';
-      });
+        const timeEl = cue.querySelector(markup.timestamp)
+        const textEl = cue.querySelector(markup.text)
+        return timeEl && textEl && timeEl.innerText.trim() !== ''
+      })
 
     if (cues.length > 0) {
-      return { cues, markup };
+      return { cues, markup }
     }
   }
 
-  // نظام كشف احتياطي (Fallback) في حال غيرت يوتيوب الهيكلية تماماً
-  const fallbackElements = [...document.querySelectorAll('ytd-transcript-segment-renderer, transcript-segment-view-model, .segment, [class*="transcript-segment" i]')];
+  const fallbackElements = [...document.querySelectorAll('ytd-transcript-segment-renderer, transcript-segment-view-model, .segment, [class*="transcript-segment" i]')]
   if (fallbackElements.length > 0) {
-    const validCues = fallbackElements.filter(el => /\d+:\d+/.test(el.innerText));
+    const validCues = fallbackElements.filter(el => /\d+:\d+/.test(el.innerText))
     if (validCues.length > 0) {
-      return { cues: validCues, markup: { isFallback: true } };
+      return { cues: validCues, markup: { isFallback: true } }
     }
   }
 
-  return { cues: [], markup: null };
+  return { cues: [], markup: null }
 }
 
-// يوتيوب يضيف نصاً مخفياً لقارئات الشاشة قبل كل سطر، مثل "0 seconds" أو "1 minute, 5 seconds".
-// نحذفه فقط إذا طابق وقت هذا السطر بالضبط، حتى لا نمسح كلمات حقيقية من الكلام.
 const stripA11yTime = (text, startSeconds) => {
   const m = text.match(/^\s*(?:(\d+)\s+hours?,?\s*)?(?:(\d+)\s+minutes?,?\s*)?(?:(\d+)\s+seconds?)?\s*/i)
   if (!m || !m[0].trim()) return text
@@ -164,34 +206,34 @@ const getSubtitles = (cues, markup, title) => {
   const id = getId(window.location.href)
 
   const getCueTime = (cue) => {
-    if (!cue) return null;
+    if (!cue) return null
     if (markup?.isFallback) {
-      const match = cue.innerText.match(/\b\d+:\d+(?::\d+)?\b/);
-      return match ? match[0] : null;
+      const match = cue.innerText.match(/\b\d+:\d+(?::\d+)?\b/)
+      return match ? match[0] : null
     }
-    return cue.querySelector(markup.timestamp)?.innerText.trim() || null;
-  };
+    return cue.querySelector(markup.timestamp)?.innerText.trim() || null
+  }
 
   const getCueText = (cue) => {
-    if (!cue) return null;
-    const time = getCueTime(cue);
-    let text;
+    if (!cue) return null
+    const time = getCueTime(cue)
+    let text
     if (markup?.isFallback) {
-      text = time ? cue.innerText.replace(time, '') : cue.innerText;
+      text = time ? cue.innerText.replace(time, '') : cue.innerText
     } else {
-      text = cue.querySelector(markup.text)?.innerText || '';
+      text = cue.querySelector(markup.text)?.innerText || ''
     }
-    return stripA11yTime(text.trim(), toSeconds(time)) || null;
-  };
+    return stripA11yTime(text.trim(), toSeconds(time)) || null
+  }
 
   return cues.map((cue, i) => {
-    const time = getCueTime(cue) || "0:00";
-    const nextTime = getCueTime(cues[i + 1]);
-    const text = getCueText(cue) || "";
-    const prevText = getCueText(cues[i - 1]);
-    const nextText = getCueText(cues[i + 1]);
-    const endSeconds = nextTime ? toSeconds(nextTime) + 1 : null;
-    const hash = (Math.random() + 1).toString(36).substring(2);
+    const time = getCueTime(cue) || '0:00'
+    const nextTime = getCueTime(cues[i + 1])
+    const text = getCueText(cue) || ''
+    const prevText = getCueText(cues[i - 1])
+    const nextText = getCueText(cues[i + 1])
+    const endSeconds = nextTime ? toSeconds(nextTime) + 1 : null
+    const hash = (Math.random() + 1).toString(36).substring(2)
 
     return {
       time,
@@ -213,112 +255,143 @@ const getId = (url) => {
   return match?.groups?.id
 }
 
-// الفيديو الرئيسي للمشغّل (وليس أي <video> آخر في الصفحة مثل معاينات الصور المتحركة)
 const getMainVideo = () =>
   document.querySelector('#movie_player video.html5-main-video') ||
   document.querySelector('video.html5-main-video') ||
   document.querySelector('#movie_player video') ||
   document.querySelector('video')
 
-// أثناء الإعلان يكون <video> هو فيديو الإعلان، وأي قفز في الزمن يضيع عند عودة الفيديو الأصلي
 const isAdShowing = () => !!document.querySelector('.html5-video-player.ad-showing, #movie_player.ad-showing')
 
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+
+const openTranscriptIfNeeded = async () => {
+  let found = getCues()
+  if (found.cues.length) return found
+  const btn = document.querySelector(
+    'ytd-video-description-transcript-section-renderer button, button[aria-label*="Show transcript" i], button[aria-label*="transcript" i]'
+  )
+  if (!btn) return found
+  btn.click()
+  for (let i = 0; i < 6; i++) {
+    await sleep(200)
+    found = getCues()
+    if (found.cues.length) return found
+  }
+  return found
+}
+
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  const { type, action } = request;
-  const msgType = type || action;
+  const { type, action } = request
+  const msgType = type || action
 
   try {
     if (msgType === 'toggleSidebar') {
-      toggleSidebar();
-      sendResponse({ status: "toggled" });
-      return true;
+      toggleSidebar()
+      sendResponse({ status: 'toggled' })
+      return true
     }
 
     if (msgType === 'pauseVideo') {
-      const video = getMainVideo();
-      if (video && !video.paused) {
-        video.pause();
+      const video = getMainVideo()
+      if (video && clipStopHandler) {
+        video.removeEventListener('timeupdate', clipStopHandler)
+        clipStopHandler = null
       }
-      sendResponse({ status: "paused" });
-      return true;
+      if (video && !video.paused) {
+        video.pause()
+      }
+      sendResponse({ status: 'paused' })
+      return true
     }
 
     if (msgType === 'seekTo') {
       const video = getMainVideo()
       const requested = Number(request.timeSeconds)
+      const clipEnd = Number(request.endSeconds)
 
       if (isAdShowing()) {
-        console.log('[Youtube2Anki] seekTo ignored because an ad is playing', { requested })
-        sendResponse({ status: "ad" });
-        return true;
+        sendResponse({ status: 'ad' })
+        return true
       }
 
       if (video && Number.isFinite(requested)) {
+        if (clipStopHandler) {
+          video.removeEventListener('timeupdate', clipStopHandler)
+          clipStopHandler = null
+        }
         video.currentTime = requested
         video.play()?.catch?.(() => {})
+        if (Number.isFinite(clipEnd) && clipEnd > requested) {
+          clipStopHandler = () => {
+            if (video.currentTime >= clipEnd) {
+              video.pause()
+              video.removeEventListener('timeupdate', clipStopHandler)
+              clipStopHandler = null
+            }
+          }
+          video.addEventListener('timeupdate', clipStopHandler)
+        }
       }
-      // سجل تشخيصي (F12 > Console في صفحة يوتيوب): الوقت المطلوب، ووقت الفيديو بعد القفز، وعدد عناصر video في الصفحة
-      console.log('[Youtube2Anki] seekTo', { requested, now: video?.currentTime, videos: document.querySelectorAll('video').length })
-      sendResponse({ status: "seeked" });
-      return true;
+      sendResponse({ status: 'seeked' })
+      return true
     }
 
     if (msgType === 'getCurrentTime') {
-      const video = getMainVideo();
-      if (video) {
-        sendResponse({ currentTime: video.currentTime });
-      } else {
-        sendResponse({ currentTime: 0 });
-      }
-      return true;
+      const video = getMainVideo()
+      sendResponse({ currentTime: video ? video.currentTime : 0 })
+      return true
     }
 
     if (msgType === 'storeSubtitles') {
-      sessionStorage.setItem(request.storageId, JSON.stringify(request.subtitles))
-      sendResponse({ status: "stored" });
-      return true;
+      saveSubtitlesToStorage(request.storageId, request.subtitles)
+        .then(() => sendResponse({ status: 'stored' }))
+      return true
     }
 
     if (msgType === 'clearSubtitles') {
-      sessionStorage.removeItem(request.storageId)
-      sendResponse({ status: "cleared" });
-      return true;
+      clearSubtitlesFromStorage(request.storageId)
+        .then(() => sendResponse({ status: 'cleared' }))
+      return true
+    }
+
+    if (msgType === 'getOriginalCues') {
+      openTranscriptIfNeeded().then(({ cues, markup }) => {
+        const subtitles = cues.length && markup ? getSubtitles(cues, markup, request.title) : null
+        sendResponse({ subtitles })
+      })
+      return true
     }
 
     if (msgType === 'getSubtitles') {
-      const storedSubtitles = JSON.parse(sessionStorage.getItem(request.storageId) || '[]')
-      if (storedSubtitles.length) {
-        // fromStorage: ترجمة محفوظة سابقًا (بتعديلات المستخدم) فلا يجب أن يعيد popup.js دمجها تلقائيًا
-        sendResponse({ subtitles: storedSubtitles, fromStorage: true })
-        return true;
-      }
-
-      const { cues, markup } = getCues()
-
-      if (cues.length && markup) {
-        const subtitles = getSubtitles(cues, markup, request.title)
-        sendResponse({ subtitles })
-      } else {
-        sendResponse({ subtitles: null })
-      }
-      return true;
+      loadSavedSubtitles(request.storageId).then(async (storedSubtitles) => {
+        if (storedSubtitles?.length) {
+          sendResponse({ subtitles: storedSubtitles, fromStorage: true })
+          return
+        }
+        const { cues, markup } = await openTranscriptIfNeeded()
+        if (cues.length && markup) {
+          sendResponse({ subtitles: getSubtitles(cues, markup, request.title) })
+        } else {
+          sendResponse({ subtitles: null })
+        }
+      })
+      return true
     }
 
     if (msgType === 'download') {
       const { title, subtitles } = request
-      // originalText حقل داخلي للتراجع (Undo) ولا يجب أن يظهر كعمود في الـ CSV
-      const cleanSubtitles = subtitles.map(({ disabled, mergedFrom, originalText, ...rest }) => rest)
+      const cleanSubtitles = subtitles.map(({ disabled, mergedFrom, originalText, aiSplit, unmatched, explanation, ...rest }) => rest)
       const csv = toCSV(cleanSubtitles)
       download(`${title}.csv`, csv)
-      sendResponse({ status: "downloaded" });
-      return true;
+      sendResponse({ status: 'downloaded' })
+      return true
     }
   } catch (error) {
-    console.error("YouTube2Anki Error:", error);
-    sendResponse({ error: error.message, subtitles: null });
-    return true;
+    console.error('YouTube2Anki Error:', error)
+    sendResponse({ error: error.message, subtitles: null })
+    return true
   }
 
-  // رسالة غير معروفة: لا نُبقي القناة مفتوحة بلا ردّ
-  return false;
-});
+  return false
+})

@@ -1,10 +1,12 @@
 {
   "name": "youtube2anki",
   "version": "1.6.0",
-  "description": "[![Firefox](https://img.shields.io/amo/v/youtube2anki.svg?label=Firefox)](https://addons.mozilla.org/en-US/firefox/addon/youtube2anki/) [![Chrome](https://img.shields.io/chrome-web-store/v/boebbbjmbikafafhoelhdjeocceddngi.svg?color=%234A88EE&label=Chrome)](https://chrome.google.com/webstore/detail/youtube2anki/boebbbjmbikafafhoelhdjeocceddngi) [![License](https://img.shields.io/github/license/dobladov/youtube2anki.svg?color=%23B70000)](https://github.com/dobladov/youtube2Anki/blob/master/LICENSE) [![PayPal](https://img.shields.io/badge/Support%20this%20project-PayPal-009CDE.svg)](https://www.paypal.me/dobladov)",
+  "type": "module",
+  "description": "[[https://img.shields.io/amo/v/youtube2anki.svg?label=Firefox]](https://addons.mozilla.org/en-US/firefox/addon/youtube2anki/) [[https://img.shields.io/chrome-web-store/v/ddgphmkbepajhblnbjkbajfomcbpkfop?label=Chrome]](https://chrome.google.com/webstore/detail/youtube2anki/ddgphmkbepajhblnbjkbajfomcbpkfop)",
   "main": "index.js",
   "scripts": {
-    "test": "npm run lint && npm run types",
+    "test": "npm run lint && npm run types && npm run test:unit",
+    "test:unit": "node --test test/aiSplit.test.mjs test/debouncedStore.test.mjs test/status.test.mjs test/pasteSplit.test.mjs",
     "lint": "eslint .",
     "types": "tsc",
     "build": "web-ext build -s src/ --ignore-files '**/*.d.ts' '**/*.map'"
