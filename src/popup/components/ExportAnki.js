@@ -17,12 +17,12 @@ const LISTENING_FRONT = `
     <button type="button" class="action-btn replay-btn" onclick="replaySentence()">↻ Replay (q)</button>
     <button type="button" class="action-btn play-context-btn" onclick="playWithoutEnd()">▶️ Continue (x)</button>
     <button type="button" class="action-btn pause-btn" id="pauseBtn" onclick="togglePause()">⏸️ Pause (z)</button>
-    <button type="button" class="action-btn mask-btn" id="maskBtn" onclick="toggleSubMask()">🙈 Mask (w)</button>
-    <button type="button" class="action-btn speed-btn" id="speedBtn" onclick="toggleSpeed()">🐢 1x (s)</button>
+    <button type="button" class="action-btn mask-btn" class="action-btn mask-btn is-active" id="maskBtn" onclick="toggleSubMask()">🙈 Mask (w)</button>
+    <button type="button" class="action-btn speed-btn" id="speedBtn" onclick="toggleSpeed()">🐢 1x (n)</button>
   </div>
   <div class="video-wrapper">
     <div class="crop-container" id="videoContainer"></div>
-    <div id="subMask" class="sub-mask" aria-hidden="true"></div>
+    <div id="subMask" class="sub-mask active" aria-hidden="true"></div>
   </div>
 </div>
 <script>
@@ -36,6 +36,12 @@ const LISTENING_FRONT = `
   var cleanParams = "&autoplay=1&enablejsapi=1&hl=en&modestbranding=1&controls=0&showinfo=0&rel=0&iv_load_policy=3&cc_load_policy=0";
   var srcWithEnd = "https://www.youtube.com/embed/" + videoId + "?start=" + integerStart + "&end=" + integerEnd + cleanParams;
   var srcWithoutEnd = "https://www.youtube.com/embed/" + videoId + "?start=" + integerStart + cleanParams;
+  if (!window._ankiYtPreconnected) {
+    window._ankiYtPreconnected = true;
+    ['https://www.youtube.com', 'https://i.ytimg.com', 'https://s.ytimg.com'].forEach(function(h) {
+      var l = document.createElement('link'); l.rel = 'preconnect'; l.href = h; document.head.appendChild(l);
+    });
+  }
   var isPaused = false;
   var isPlayingFreely = false;
   var isSlow = false;
@@ -52,27 +58,50 @@ const LISTENING_FRONT = `
   function disableCaptions() {
     sendCmd('unloadModule', ['captions']);
     sendCmd('unloadModule', ['cc']);
+    sendCmd('setOption', ['captions', 'track', {}]);
   }
 
+  function syncPos() {
+    var h = document.getElementById('ankiYtHost'), s = document.getElementById('videoContainer');
+    if (!h || !s || !document.body.contains(s)) return;
+    var r = s.getBoundingClientRect();
+    if (r.width > 0) { h.style.top = r.top+'px'; h.style.left = r.left+'px'; h.style.width = r.width+'px'; h.style.height = r.height+'px'; }
+  }
   function mountPlayer(src) {
     if (!container) return;
     ccCleared = false;
-    container.innerHTML = '<iframe id="ytPlayer" src="' + src + '" allow="autoplay"></iframe>';
+    var h = document.getElementById('ankiYtHost');
+    if (!h) {
+      h = document.createElement('div'); h.id = 'ankiYtHost';
+      h.style.cssText = 'position:fixed;overflow:hidden;border-radius:14px;z-index:1;background:#000;pointer-events:auto;';
+      document.body.appendChild(h);
+    }
+    h.style.display = 'block'; syncPos();
     var iframe = document.getElementById('ytPlayer');
-    if (iframe) {
-      iframe.onload = function() {
-        if (iframe.contentWindow) {
-          iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'ytPlayer' }), '*');
-          disableCaptions();
-          setTimeout(disableCaptions, 500);
-          if (isSlow) sendCmd('setPlaybackRate', [0.75]);
-        }
+    if (!iframe) {
+      h.innerHTML = '<iframe id="ytPlayer" src="' + src + '" allow="autoplay" style="position:absolute;top:-50px;left:0;width:100%;height:calc(100% + 50px);border:none;"></iframe>';
+      window._ankiYtVid = videoId;
+      document.getElementById('ytPlayer').onload = function() {
+        var f = document.getElementById('ytPlayer');
+        if (f && f.contentWindow) { f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'ytPlayer' }), '*'); disableCaptions(); }
       };
+    } else if (window._ankiYtVid === videoId && !isPlayingFreely) {
+      sendCmd('seekTo', [exactStart, true]); sendCmd('playVideo', []); disableCaptions();
+    } else {
+      window._ankiYtVid = videoId;
+      sendCmd('loadVideoById', [{ videoId: videoId, startSeconds: exactStart }]); disableCaptions();
     }
   }
-
-  if (container && !document.getElementById('ytPlayer')) {
+  if (container) {
     mountPlayer(srcWithEnd);
+    if (window._ankiYtObs) window._ankiYtObs.disconnect();
+    window._ankiYtObs = new MutationObserver(function() {
+      var s = document.getElementById('videoContainer'), h = document.getElementById('ankiYtHost');
+      if (!s || !document.body.contains(s)) { if (h) h.style.display = 'none'; sendCmd('pauseVideo', []); }
+      else { if (h) h.style.display = 'block'; syncPos(); }
+    });
+    window._ankiYtObs.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('resize', syncPos); setTimeout(syncPos, 80);
   }
 
   function updatePauseLabel() {
@@ -129,7 +158,7 @@ const LISTENING_FRONT = `
     sendCmd('setPlaybackRate', [isSlow ? 0.75 : 1]);
     var btn = document.getElementById('speedBtn');
     if (btn) {
-      btn.textContent = isSlow ? '🐢 0.75x (s)' : '🐢 1x (s)';
+      btn.textContent = isSlow ? '🐢 0.75x (n)' : '🐢 1x (n)';
       btn.classList.toggle('is-active', isSlow);
     }
   };
@@ -140,9 +169,10 @@ const LISTENING_FRONT = `
     try {
       var data = JSON.parse(e.data);
       if (data.event === 'infoDelivery' && data.info) {
-        if (!ccCleared) {
+        if (data.info.playerState === 1 && !ccCleared) {
           ccCleared = true;
           disableCaptions();
+          setTimeout(disableCaptions, 250);
         }
         if (typeof data.info.currentTime === 'number') {
         if (!isPlayingFreely && !isPaused && stopArmed && exactEnd > exactStart && data.info.currentTime >= exactEnd) {
@@ -168,7 +198,7 @@ const LISTENING_FRONT = `
     else if (k === 'x') window.playWithoutEnd();
     else if (k === 'z') window.togglePause();
     else if (k === 'w') window.toggleSubMask();
-    else if (k === 's') window.toggleSpeed();
+    else if (k === 'n') window.toggleSpeed();
     else if (k === 'h') {
       var box = document.getElementById('arabicBox');
       if (box) box.open = !box.open;
@@ -215,6 +245,9 @@ const LISTENING_BACK = `
 </div>
 <script>
 (function() {
+  var m = document.getElementById('subMask'), b = document.getElementById('maskBtn');
+  if (m) m.classList.remove('active');
+  if (b) b.classList.remove('is-active');
   var sentEl = document.getElementById('backSentence');
   var exprEl = document.getElementById('backExpr');
   if (!sentEl || !exprEl) return;
@@ -312,7 +345,9 @@ const LISTENING_CSS = `
   padding-top: 56.25%;
   margin: 8px 0;
   overflow: hidden;
-  background-color: #000;
+  background-color: transparent;
+  z-index: 2;
+  pointer-events: none;
   border: 1px solid rgba(180, 195, 255, 0.25);
   border-radius: 14px;
   box-shadow:
@@ -326,6 +361,7 @@ const LISTENING_CSS = `
   width: 100%;
   height: 100%;
   overflow: hidden;
+  pointer-events: none;
 }
 .crop-container iframe {
   position: absolute;
@@ -350,7 +386,7 @@ const LISTENING_CSS = `
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.2s ease;
-  z-index: 2;
+  z-index: 5;
 }
 .sub-mask.active {
   opacity: 1;
