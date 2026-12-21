@@ -4,7 +4,7 @@ import { state as mainState } from '../state.js'
 import { getEnabledSubtitles, sendNotification, toPlainSubtitles } from '../utils.js'
 import { autoMergeByPunctuation } from '../autoMerge.js'
 import { aiSplitSubtitles, aiListeningSplit, getAiSettings, saveAiSettings, AI_DEFAULTS } from '../aiSplit.js'
-import { buildCopyParts, applyPastedSentences } from '../pasteSplit.js'
+import { buildCopyParts, applyPastedSentences, isLrcText, parseLrcToCues } from '../pasteSplit.js'
 import { refreshStatus } from '../status.js'
 import { css } from '../skruv-0.7.7/utils/css.js'
 
@@ -262,6 +262,7 @@ const refreshCopyParts = () => {
   mainState.copyAiParts = buildCopyParts(getSourceSubtitles(), {
     withExplanation: mainState.copyWithExplanation,
     listeningMode: mainState.listeningMode,
+    lyricsMode: mainState.lyricsMode,
     sentenceCount: mainState.listeningCount,
     level: mainState.listeningLevel
   })
@@ -300,13 +301,24 @@ const fetchOriginalCues = () => new Promise((resolve) => {
 const applyPastedFromModal = async () => {
   const raw = document.getElementById('paste-sentences-input')?.value ?? ''
   if (!raw.trim()) return
+  if (isLrcText(raw)) {
+    const first = mainState.subtitles[0] || {}
+    const cues = parseLrcToCues(raw, { id: first.id || '', title: mainState.title || first.title || 'Song' })
+    if (cues.length) {
+      ensureOriginalSaved(); pushUndo()
+      mainState.subtitles = cues; mainState.lyricsMode = true; mainState.showPasteModal = false
+      sendNotification('Lyrics (.lrc)', `${cues.length} timed lyric lines loaded!`)
+      return
+    }
+  }
   const append = Boolean(document.getElementById('paste-append-check')?.checked)
   const originalCues = append ? await fetchOriginalCues() : null
   const baseSubs = append ? toPlainSubtitles(mainState.subtitles) : getSourceSubtitles()
   const result = applyPastedSentences(baseSubs, raw, {
     append,
     originalCues,
-    listeningMode: mainState.listeningMode
+    listeningMode: mainState.listeningMode,
+    lyricsMode: mainState.lyricsMode
   })
   if (!result.totalCount) {
     sendNotification('Paste sentences', 'No valid sentences found.')
@@ -1259,7 +1271,9 @@ export const List = (storageId) => {
                   onchange: (e) => { mainState.listeningLevel = e.currentTarget.value; chrome.storage?.local?.set({ listeningLevel: mainState.listeningLevel }); refreshCopyParts() }
                 },
                 ['A2/B1', 'B1/B2', 'B2/C1'].map(v => option({ value: v, selected: mainState.listeningLevel === v || undefined }, v))
-                )
+                ),
+                input({ id: 'lyrics-mode-check', type: 'checkbox', checked: mainState.lyricsMode || undefined, onchange: (e) => { mainState.lyricsMode = Boolean(e.currentTarget.checked); refreshCopyParts() } }),
+                span({}, '🎵 Lyrics')
               )
             )
             : div({ class: 'ai-check' },

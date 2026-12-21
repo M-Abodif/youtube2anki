@@ -27,6 +27,7 @@ export const state = createState({
   listeningCount: '10-20+',
   listeningLevel: 'B1/B2',
   liveSync: false,
+  lyricsMode: false,
   status: { anki: null, llm: null }
 })
 
@@ -67,6 +68,7 @@ export const state = createState({
 - @prop {string} listeningCount
 - @prop {string} listeningLevel
 - @prop {boolean} liveSync
+- @prop {boolean} lyricsMode
 - @prop {{anki: string | null, llm: string | null}} status - footer indicators: 'ok' | 'warn' | 'down'
  */
 

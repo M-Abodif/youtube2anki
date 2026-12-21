@@ -512,7 +512,7 @@ const getActiveModelName = () =>
 
 const getListeningTags = () => {
   const level = String(mainState.listeningLevel || 'B1/B2').replace(/[^a-zA-Z0-9]+/g, '-')
-  return ['listening', `listening::${level}`]
+  return mainState.lyricsMode ? ['listening', 'lyrics', 'song', `listening::${level}`] : ['listening', `listening::${level}`]
 }
 
 const getNote = (subtitle, deck, model, explanation) => {

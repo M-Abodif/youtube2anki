@@ -41,10 +41,61 @@ const formatTime = (seconds) => {
 const flattenOriginal = (subs) =>
   subs.flatMap(s => (s.mergedFrom?.length ? flattenOriginal(s.mergedFrom) : [s]))
 
+const stripLyricsMarkers = (text) =>
+  String(text ?? '')
+    .replace(/[♪♫♬♩]+/g, ' ')
+    .replace(/\[(?:music|chorus|verse|bridge|intro|outro|instrumental|applause|singing)[^\]]*\]/gi, ' ')
+    .replace(/\((?:ooh+|ahh+|yeah+|la+|oh+)\)/gi, ' ')
+    .replace(/\s+/g, ' ').trim()
+
+export const isLrcText = (rawText) => /^\s*\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/m.test(String(rawText ?? ''))
+
+export const parseLrcToCues = (rawText, meta = {}) => {
+  const timed = []
+  for (const line of String(rawText ?? '').split(/\r?\n/)) {
+    const m = line.match(/^\s*\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.*)$/)
+    if (!m) continue
+    const f = m[3] || '0'
+    const start = Number(m[1]) * 60 + Number(m[2]) + Number(f) / Math.pow(10, f.length)
+    const text = stripLyricsMarkers(m[4])
+    if (text) timed.push({ start, text })
+  }
+  return timed.map((item, i) => {
+    const end = timed[i + 1] ? Math.max(item.start + 1, timed[i + 1].start) : item.start + 4
+    return {
+      text: item.text,
+      time: formatTime(item.start),
+      nextTime: formatTime(end),
+      prevText: timed[i - 1]?.text ?? null,
+      nextText: timed[i + 1]?.text ?? null,
+      id: meta.id || '',
+      title: meta.title || 'Song',
+      startSeconds: Math.max(0, Math.floor(item.start)),
+      endSeconds: Math.ceil(end),
+      hash: (Math.random() + 1).toString(36).substring(2)
+    }
+  })
+}
+
 export const buildListeningPromptHeader = (partIndex = 0, totalParts = 1, options = {}) => {
   const partNote = totalParts > 1 ? ` (Part ${partIndex + 1} of ${totalParts})` : ''
   const countLabel = options.sentenceCount || '10-20+'
   const levelLabel = options.level || 'B1/B2'
+  if (options.lyricsMode) {
+    return [
+      `From the following song lyrics${partNote}, select ONLY the ${countLabel} most meaningful, non-repeated lines (6-20 words) for a ${levelLabel} English learner.`,
+      'Rules:',
+      '- Skip repeated chorus lines (include each unique line once), ad-libs (ooh, yeah), and music tags.',
+      '- Keep exact original order and words (remove ♪ or [Music] markers only).',
+      '- Field 2 (Simple English): explain the poetic/emotional meaning clearly in A2/B1 English.',
+      '- Field 3 (Expression): exact substring from the lyric line for highlighting (separate multiple with " / ", or "-").',
+      '- Field 5 (Arabic): natural Arabic translation capturing the emotional meaning.',
+      '- Output 5 pipe-separated fields per line directly, no intro, no numbering, no markdown:',
+      '  Lyric line | Poetic/simple English meaning | Exact expression | Meaning of expression | Natural Arabic translation',
+      '',
+      'Lyrics:'
+    ].join('\n')
+  }
   return [
     `From the following YouTube transcript${partNote}, select ONLY the ${countLabel} most useful sentences for a ${levelLabel} English learner (sentences with natural idioms, phrasal verbs, collocations, or rich phrasing).`,
     'Rules:',
@@ -109,7 +160,8 @@ export const buildCopyParts = (subtitles, options = {}) => {
   const total = ranges.length
   return ranges.map(([lo, hi], index) => {
     const slice = words.slice(lo, hi)
-    const transcript = slice.map(x => x.w).join(' ')
+    const rawT = slice.map(x => x.w).join(' ')
+    const transcript = options.lyricsMode ? stripLyricsMarkers(rawT) : rawT
     return {
       index,
       total,
@@ -341,8 +393,9 @@ const findBestMatch = (sTokens, wordEntries, cursor, allowFullScan = false) => {
   }
 
   if (allowFullScan && (!best || best.ratio < 0.65)) {
-    const full = searchInRange(cursor, wordEntries.length - 1, true)
-    if (full && (!best || full.ratio > best.ratio)) best = full
+    const forward = searchInRange(cursor, wordEntries.length - 1, true)
+    const candidate = (forward && forward.ratio >= 0.6) ? forward : searchInRange(0, wordEntries.length - 1, true)
+    if (candidate && candidate.ratio >= 0.6 && (!best || candidate.ratio > best.ratio)) best = candidate
   }
 
   return best && best.ratio >= 0.45 ? best : null
@@ -357,7 +410,8 @@ const findBestMatch = (sTokens, wordEntries, cursor, allowFullScan = false) => {
 export const applyPastedSentences = (subtitles, rawText, overrides = {}) => {
   const { append = false, originalCues = null, listeningMode = false, ...cfgOverrides } = overrides
   const cfg = { ...AI_DEFAULTS, ...cfgOverrides }
-  const cues = flattenOriginal(originalCues || subtitles || [])
+  const rawCues = flattenOriginal(originalCues || subtitles || [])
+  const cues = overrides.lyricsMode ? rawCues.map(c => ({ ...c, text: stripLyricsMarkers(c.text) })).filter(c => c.text) : rawCues
   const words = toWords(cues)
   const entries = parsePastedEntries(rawText, { listeningMode })
 
@@ -383,7 +437,9 @@ export const applyPastedSentences = (subtitles, rawText, overrides = {}) => {
     const match = findBestMatch(sTokens, wordEntries, cursor, listeningMode)
     if (match) {
       matchedCount++
-      cursor = match.lastMatchedE + 1
+      if (match.ratio >= 0.7 && match.lastMatchedE + 1 > cursor) {
+        cursor = match.lastMatchedE + 1
+      }
       const firstWordIdx = wordEntries[match.firstMatchedE].wordIndex
       const lastWordIdx = wordEntries[match.lastMatchedE].wordIndex
       return {
@@ -414,6 +470,10 @@ export const applyPastedSentences = (subtitles, rawText, overrides = {}) => {
     const span = Math.max(1, nextStart - baseStart)
     aligned[i].start = baseStart
     aligned[i].end = baseStart + span / gapCount
+  }
+
+  if (listeningMode) {
+    aligned.sort((a, b) => a.start - b.start)
   }
 
   let prevStart = 0
