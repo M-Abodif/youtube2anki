@@ -83,16 +83,17 @@ export const buildListeningPromptHeader = (partIndex = 0, totalParts = 1, option
   const levelLabel = options.level || 'B1/B2'
   if (options.lyricsMode) {
     return [
-      `From the following timestamped song lyrics${partNote}, include ALL meaningful, unique lyric lines in exact chronological order (for a ${levelLabel} English learner).`,
+      `From the following timestamped song lyrics${partNote}, extract ALL meaningful, unique lyric lines in exact chronological order (for a ${levelLabel} English learner).`,
       'Rules:',
-      '- Copy every unique sung line VERBATIM (exact same words and order — do NOT paraphrase, shorten, or merge lines from different timestamps).',
-      '- Only skip exact repeated chorus lines (keep the first occurrence), pure ad-libs (ooh, yeah), and [Music] tags.',
+      '- YouTube auto-captions often cut lines mid-sentence or mid-word (e.g. "our" at end of one line and "time..." at start of next, or "bir ey" + "e"). Re-join split words/phrases ONLY with the immediately adjacent line to form clean, complete lyric lines — never merge lines far apart in time.',
+      '- Fix obvious auto-caption spelling/hearing typos (e.g. "oh body" -> "old body", "eras" -> "erase", "RIS" -> "risked", "bir ey e" -> "bird\'s eye"), and add natural punctuation/capitalization. Do NOT paraphrase or rewrite the lyrics.',
+      '- Skip exact repeated chorus lines (keep the first occurrence), orphan fragments (e.g. lone "all", "oh"), pure ad-libs (ooh, yeah), and [Music] tags.',
       '- Do NOT include the [mm:ss] timestamp in the output.',
       '- Field 2 (Simple English): explain the poetic/emotional meaning clearly in simple A2/B1 English.',
       '- Field 3 (Expression): exact substring copied verbatim from Field 1 for highlighting (separate multiple with " / ", or "-").',
       '- Field 5 (Arabic): natural Arabic translation capturing the emotional meaning.',
       '- Output 5 pipe-separated fields per line directly — no intro, no outro, no numbering, no markdown:',
-      '  Exact lyric line | Poetic/simple English meaning | Exact expression | Meaning of expression | Natural Arabic translation',
+      '  Clean lyric line | Poetic/simple English meaning | Exact expression | Meaning of expression | Natural Arabic translation',
       '',
       'Lyrics:'
     ].join('\n')
