@@ -83,15 +83,16 @@ export const buildListeningPromptHeader = (partIndex = 0, totalParts = 1, option
   const levelLabel = options.level || 'B1/B2'
   if (options.lyricsMode) {
     return [
-      `From the following song lyrics${partNote}, select ONLY the ${countLabel} most meaningful, non-repeated lines (6-20 words) for a ${levelLabel} English learner.`,
+      `From the following timestamped song lyrics${partNote}, include ALL meaningful, unique lyric lines in exact chronological order (for a ${levelLabel} English learner).`,
       'Rules:',
-      '- Skip repeated chorus lines (include each unique line once), ad-libs (ooh, yeah), and music tags.',
-      '- Keep exact original order and words (remove ♪ or [Music] markers only).',
-      '- Field 2 (Simple English): explain the poetic/emotional meaning clearly in A2/B1 English.',
-      '- Field 3 (Expression): exact substring from the lyric line for highlighting (separate multiple with " / ", or "-").',
+      '- Copy every unique sung line VERBATIM (exact same words and order — do NOT paraphrase, shorten, or merge lines from different timestamps).',
+      '- Only skip exact repeated chorus lines (keep the first occurrence), pure ad-libs (ooh, yeah), and [Music] tags.',
+      '- Do NOT include the [mm:ss] timestamp in the output.',
+      '- Field 2 (Simple English): explain the poetic/emotional meaning clearly in simple A2/B1 English.',
+      '- Field 3 (Expression): exact substring copied verbatim from Field 1 for highlighting (separate multiple with " / ", or "-").',
       '- Field 5 (Arabic): natural Arabic translation capturing the emotional meaning.',
-      '- Output 5 pipe-separated fields per line directly, no intro, no numbering, no markdown:',
-      '  Lyric line | Poetic/simple English meaning | Exact expression | Meaning of expression | Natural Arabic translation',
+      '- Output 5 pipe-separated fields per line directly — no intro, no outro, no numbering, no markdown:',
+      '  Exact lyric line | Poetic/simple English meaning | Exact expression | Meaning of expression | Natural Arabic translation',
       '',
       'Lyrics:'
     ].join('\n')
@@ -160,8 +161,24 @@ export const buildCopyParts = (subtitles, options = {}) => {
   const total = ranges.length
   return ranges.map(([lo, hi], index) => {
     const slice = words.slice(lo, hi)
-    const rawT = slice.map(x => x.w).join(' ')
-    const transcript = options.lyricsMode ? stripLyricsMarkers(rawT) : rawT
+    let transcript
+    if (options.lyricsMode) {
+      const partStart = slice[0].t
+      const partEnd = slice[slice.length - 1].e
+      const timedCues = cues.filter(c => {
+        const t = Number(c.startSeconds) || 0
+        return t >= partStart - 1 && t <= partEnd + 1
+      })
+      transcript = timedCues
+        .map(c => {
+          const clean = stripLyricsMarkers(c.text)
+          return clean ? `[${formatTime(Number(c.startSeconds) || 0)}] ${clean}` : ''
+        })
+        .filter(Boolean)
+        .join('\n')
+    } else {
+      transcript = slice.map(x => x.w).join(' ')
+    }
     return {
       index,
       total,
@@ -487,7 +504,7 @@ export const applyPastedSentences = (subtitles, rawText, overrides = {}) => {
     const next = aligned[k + 1]
     const sub = {
       time: formatTime(s.start),
-      nextTime: formatTime(next ? next.start : s.end),
+      nextTime: formatTime(listeningMode ? s.end : (next ? next.start : s.end)),
       text: s.text,
       prevText: aligned[k - 1]?.text ?? null,
       nextText: next?.text ?? null,
